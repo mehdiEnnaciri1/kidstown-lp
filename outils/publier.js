@@ -18,7 +18,8 @@ const C = bac.window.KIDSTOWN || {};
 if (C.photosValidees !== true) stop('photosValidees vaut ' + JSON.stringify(C.photosValidees) + ' dans config.js. Les photos sont provisoires : elles ne partent pas en ligne tant que le centre ne les a pas validées.');
 
 /* 2. Fichiers de base, puis les images et polices réellement appelées. */
-const base = ['index.html', 'styles.css', 'app.js', 'mouvement.js', 'config.js', 'vercel.json'];
+const base = ['index.html', 'styles.css', 'app.js', 'mouvement.js', 'config.js'];
+if (!existeExact('netlify.toml')) stop('fichier manquant, ou nom écrit avec d’autres majuscules : netlify.toml');
 for (const f of base) if (!existeExact(f)) stop('fichier manquant, ou nom écrit avec d’autres majuscules : ' + f);
 const html = lire('index.html'), css = lire('styles.css'), js = lire('app.js') + '\n' + lire('mouvement.js') + '\n' + lire('config.js');
 const sources = html + '\n' + css + '\n' + js;
@@ -39,8 +40,8 @@ for (const f of utiles) if (INTERDITS.test(f) || f.includes('..')) stop('fichier
 
 /* 4. L’en-tête CSP doit autoriser le petit script en ligne de index.html (empreinte). */
 const enLigne = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => 'sha256-' + crypto.createHash('sha256').update(m[1]).digest('base64'));
-const vj = JSON.parse(lire('vercel.json')), csp = JSON.stringify(vj);
-for (const h of enLigne) if (!csp.includes(h)) stop('le script en ligne de index.html a changé : mettre à jour son empreinte ' + h + ' dans vercel.json.');
+const csp = lire('netlify.toml');   // lu ici seulement : netlify.toml ne va pas dans public/
+for (const h of enLigne) if (!csp.includes(h)) stop('le script en ligne de index.html a changé : mettre à jour son empreinte ' + h + ' dans netlify.toml.');
 if (/<script[^>]*src="https?:/i.test(html) || /<link[^>]*href="https?:/i.test(html)) stop('index.html appelle une ressource extérieure.');
 
 /* 5. Copie. public/ est vidé puis refait, jamais ailleurs. */
