@@ -1,0 +1,15 @@
+# Interne : reste sur le poste, jamais sur GitHub
+brief/
+maquette/
+captures/
+illustrations/
+attente/
+tests/
+CLAUDE.md
+MAINTENANCE.md
+# Fabriqué par outils/publier.js
+public/
+node_modules/
+.env
+.env.*
+.vercel/
