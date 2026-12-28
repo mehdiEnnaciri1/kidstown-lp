@@ -24,8 +24,11 @@ window.KIDSTOWN = {
   adresse: 'Kidstown, 49 Mahaj Riad, Rabat',
   accueilRepond: true,  /* false : « L’accueil est indisponible… » et plus de bouton d’appel */
 
-  /* Horaires d’exemple. À remplacer par le calendrier validé du centre. */
-  horaires: { premiere: '10:00', derniere: '19:00', pas: 30, jours: 35 },
+  /* Horaires d’exemple. À remplacer par le calendrier validé du centre.
+     premiere, derniere : première et dernière heure d’arrivée proposées. La dernière entrée, pas l’heure de fermeture.
+     semaine : seulement les jours différents des autres. 'ferme' : fermé toutes les semaines. Sinon ['première', 'dernière'].
+       Exemple : semaine: { lundi: 'ferme', samedi: ['10:00', '18:30'], dimanche: ['10:00', '18:30'] } */
+  horaires: { premiere: '10:00', derniere: '19:00', pas: 30, jours: 35, semaine: {} },
   joursFermes: [],      /* dates AAAA-MM-JJ retirées de la liste des jours (journée entière, tout le centre) */
 
   /* Fermetures et privatisations. Liste vide par défaut. Une ligne par fermeture :
@@ -40,6 +43,11 @@ window.KIDSTOWN = {
   fermetures: [],
 
   titreAccueil: 'ecole', /* "ecole" : « Après l’école… » ; "libre" : « Aujourd’hui… » (hors période scolaire) */
+
+  /* Textes légaux validés par Kidstown, un paragraphe par ligne entre guillemets.
+     Liste vide : la fenêtre affiche encore « à fournir par Kidstown ». */
+  confidentialite: [],
+  mentionsLegales: [],
 
   /* Aucun cookie pour le moment : pas de bandeau. Un panneau de choix ne viendra qu'avec un outil de mesure validé. */
   cookies: false,

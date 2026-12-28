@@ -18,6 +18,7 @@
   const METIERS = { caserne: 'La caserne', magasin: 'Le magasin', place: 'Sur place' };
   const ARRETS = { caserne: 31, magasin: 60, place: 87 };
   const MOTIFS = [['famille', 'Visite en famille'], ['ecole', 'Sortie scolaire'], ['boutique', 'Conseil boutique'], ['fete', 'Anniversaire']];
+  const motif = (x) => (MOTIFS.find((m) => m[0] === x) || ['', ''])[1];
   const PLACES = /^(jeu|retour|jour|ecoles|classe|boutique|fete|questions|acces)$/;
 
   const VIDE = { jour: '', heure: '', enfants: '', adultes: '', prenom: '', tel: '', etab: '', niveau: '', eleves: '', accomp: '', date1: '', date2: '', transport: '', mail: '', theme: '', taille: '', budget: '', fjour: '', fenfants: '', fadultes: '', fsouhait: '', accord: false };
@@ -53,8 +54,11 @@
   const fr = (t) => t.replace(/ ([?!:;»])/g, '\u00A0$1').replace(/(\d) (h|DH)\b/g, '$1\u00A0$2');
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  /* Textes légaux de config.js : un paragraphe par ligne ; null tant qu’il n’y a rien. */
+  const textes = (l) => { const t = (Array.isArray(l) ? l : []).map((x) => String(x).trim()).filter(Boolean); return t.length ? t : null; };
+
   /* ---------- état, en mémoire seulement ---------- */
-  const S = { metier: '', f: Object.assign({}, VIDE), avisHeure: '', faq: '', flux: '', vue: '', prec: '', cible: '', err: {}, copie: '', adresse: '', fin: false, envoi: false };
+  const S = { metier: '', f: Object.assign({}, VIDE), avisHeure: '', faq: '', flux: '', vue: '', prec: '', garde: '', cible: '', err: {}, copie: '', adresse: '', fin: false, envoi: false };
   let dlg = null, voile = null, lastKey = '/', origine = null, montrer = '', minuteur = 0, pasVu = 'b', acts = [], pousse = false, ignorePop = false, saut = 'a';
 
   /* ---------- fermetures et privatisations (config.js, « fermetures ») ---------- */
@@ -80,24 +84,35 @@
       : nom + ' est indisponible à cette heure. Choisissez un autre métier ou une autre date.';
   }
 
+  /* ---------- horaires du jour (config.js, « horaires ») : première et dernière arrivée en minutes, ou null si fermé ---------- */
+  const SEMAINE = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  function plage(jour) {
+    const s = jour && HOR.semaine ? HOR.semaine[SEMAINE[new Date(jour + 'T12:00:00Z').getUTCDay()]] : '';
+    if (s === 'ferme') return null;
+    return Array.isArray(s) && s.length === 2 ? s.map(enMin) : [enMin(HOR.premiere), enMin(HOR.derniere)];
+  }
+  function horsPlage(jour, heure) { const p = plage(jour), m = enMin(heure); return !p || m < p[0] || m > p[1]; }
+
   /* ---------- listes de jours et d’heures ---------- */
   function hh(m) { return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
   function toutBloque(v) {
-    for (let m = enMin(HOR.premiere); m <= enMin(HOR.derniere); m += HOR.pas) if (!fermeture(v, hh(m), 'centre')) return false;
+    const p = plage(v); if (!p) return true;
+    for (let m = p[0]; m <= p[1]; m += HOR.pas) if (!fermeture(v, hh(m), 'centre')) return false;
     return true;
   }
   function jours() {
     const n = rabat(), l = [];
-    for (let i = n.min >= enMin(HOR.derniere) ? 1 : 0; l.length < HOR.jours && i < 400; i += 1) {
+    for (let i = 0; l.length < HOR.jours && i < 400; i += 1) {
       const v = plusJours(n.jour, i);
+      if (!i && plage(v) && n.min >= plage(v)[1]) continue;
       if ((D.joursFermes || []).indexOf(v) >= 0 || toutBloque(v)) continue;
       l.push({ v, l: i < 2 ? (i ? 'Demain, ' : 'Aujourd’hui, ') + dire(v, { day: 'numeric', month: 'short' }) : dire(v, COURT) });
     }
     return l;
   }
   function heures() {
-    const n = rabat(), auj = S.f.jour === n.jour, l = [];
-    for (let m = enMin(HOR.premiere); m <= enMin(HOR.derniere); m += HOR.pas) {
+    const n = rabat(), auj = S.f.jour === n.jour, l = [], p = plage(S.f.jour) || [1, 0];
+    for (let m = p[0]; m <= p[1]; m += HOR.pas) {
       if (auj && m <= n.min) continue;
       const v = hh(m);
       if (fermeture(S.f.jour, v, 'centre')) continue;
@@ -223,7 +238,7 @@
 
   /* ---------- saisie : état partagé entre la page et la fenêtre ---------- */
   function majJour(v) {
-    const n = rabat(), h = S.f.heure, perdue = h && ((v === n.jour && enMin(h) <= n.min) || fermeture(v, h, 'centre'));
+    const n = rabat(), h = S.f.heure, perdue = h && ((v === n.jour && enMin(h) <= n.min) || (v && horsPlage(v, h)) || fermeture(v, h, 'centre'));
     S.f.jour = v; if (perdue) S.f.heure = '';
     delete S.err.jour; clearErrDom('jour');
     S.avisHeure = perdue ? HEURE_PASSEE : '';
@@ -257,7 +272,7 @@
     if (x === 'famille' && un) {
       const m = 'Choisissez un jour et une heure d’arrivée.';
       if (!f.jour) e.jour = m; else if (f.jour < n.jour) e.jour = passee;
-      if (!f.heure) e.heure = f.jour ? m : ' '; else if ((f.jour === n.jour && enMin(f.heure) <= n.min) || fermeture(f.jour, f.heure, 'centre')) e.heure = HEURE_PASSEE;
+      if (!f.heure) e.heure = f.jour ? m : ' '; else if ((f.jour === n.jour && enMin(f.heure) <= n.min) || horsPlage(f.jour, f.heure) || fermeture(f.jour, f.heure, 'centre')) e.heure = HEURE_PASSEE;
       effectifs('enfants', 'adultes', 'enfants');
       if (!e.jour && !e.heure && indispo()) e.metier = indispo();
     } else if (x === 'ecole' && un) {
@@ -311,14 +326,14 @@
   /* ---------- résumé ---------- */
   function resume() {
     const f = S.f, x = S.flux, s = S.metier;
-    if (x === 'famille') return ['Visite en famille', f.jour ? maj1(dire(f.jour, LONG)) + (f.heure ? ' à ' + direHeure(f.heure) : '') : '', f.enfants ? nb(f.enfants, 'enfant') + ' et ' + nb(f.adultes || 0, 'adulte') : '', s ? 'Souhait · ' + METIERS[s] : ''].filter(Boolean);
+    if (x === 'famille') return [motif(x), f.jour ? maj1(dire(f.jour, LONG)) + (f.heure ? ' à ' + direHeure(f.heure) : '') : '', f.enfants ? nb(f.enfants, 'enfant') + ' et ' + nb(f.adultes || 0, 'adulte') : '', s ? 'Souhait · ' + METIERS[s] : ''].filter(Boolean);
     if (x === 'ecole') {
       const a = f.date1, b = f.date2, j = { day: 'numeric' }, jm = { day: 'numeric', month: 'long' }, jma = { day: 'numeric', month: 'long', year: 'numeric' };
       const dates = a && b ? (a.slice(0, 7) === b.slice(0, 7) ? dire(a, j) : a.slice(0, 4) === b.slice(0, 4) ? dire(a, jm) : dire(a, jma)) + ' ou ' + dire(b, jma) : '';
-      return [f.etab.trim(), f.niveau.trim() + ' · ' + nb(f.eleves || 0, 'élève') + ' et ' + nb(f.accomp || 0, 'adulte'), dates, f.transport.trim(), DEMO && f.mail ? masqueMail(f.mail.trim()) : ''].filter(Boolean);
+      return [motif(x), f.etab.trim(), f.niveau.trim() + ' · ' + nb(f.eleves || 0, 'élève') + ' et ' + nb(f.accomp || 0, 'adulte'), dates, f.transport.trim(), DEMO && f.mail ? masqueMail(f.mail.trim()) : ''].filter(Boolean);
     }
-    if (x === 'boutique') return ['Thème · ' + f.theme.trim(), f.taille.trim() ? 'Taille · ' + f.taille.trim() : 'Taille non précisée', 'Budget maximum de ' + f.budget + ' DH', DEMO && f.tel ? 'Contact · ' + masqueTel(f.tel) : ''].filter(Boolean);
-    if (x === 'fete') return [maj1(dire(f.fjour, LONG)), nb(f.fenfants || 0, 'enfant') + ' et ' + nb(f.fadultes || 0, 'adulte'), f.fsouhait.trim() ? 'Souhait · ' + f.fsouhait.trim() : '', DEMO && f.tel ? 'Contact · ' + masqueTel(f.tel) : ''].filter(Boolean);
+    if (x === 'boutique') return [motif(x), 'Thème · ' + f.theme.trim(), f.taille.trim() ? 'Taille · ' + f.taille.trim() : 'Taille non précisée', 'Budget maximum de ' + f.budget + ' DH', DEMO && f.tel ? 'Contact · ' + masqueTel(f.tel) : ''].filter(Boolean);
+    if (x === 'fete') return [motif(x), maj1(dire(f.fjour, LONG)), nb(f.fenfants || 0, 'enfant') + ' et ' + nb(f.fadultes || 0, 'adulte'), f.fsouhait.trim() ? 'Souhait · ' + f.fsouhait.trim() : '', DEMO && f.tel ? 'Contact · ' + masqueTel(f.tel) : ''].filter(Boolean);
     return [];
   }
 
@@ -409,18 +424,18 @@
       e.wa = n.wa; if (!n.wa && DEMO) e.s = B('Ouvrir WhatsApp', manque('Numéro WhatsApp'));
       e.tel = n.tel; e.liens = (n.tel || !r.length || !DEMO ? [] : [L('Appeler l’accueil', manque('Numéro de l’accueil'))]).concat(S.prec ? L('Retour', () => { S.vue = S.prec; S.prec = ''; S.copie = ''; render(); }) : []);
       e.note = S.copie || (r.length ? 'Aucune demande envoyée depuis la page.' : '');
-      if (S.fin) e.fermeDur = true;
     } else if (v === 'quitter') {
       e.titre = 'Quitter la demande ?'; e.intro = 'Vos informations saisies seront effacées.'; e.p = B('Continuer la saisie', () => fermer()); e.s = B('Quitter', () => clore()); e.fermable = false;
     } else if (v === 'changer') {
       e.titre = 'Changer de demande ?'; e.intro = 'Les champs propres à cette demande seront effacés.'; e.p = B('Continuer la saisie', () => fermer()); e.fermable = false;
       e.s = B('Changer de demande', () => { S.flux = S.cible; S.vue = 'etape1'; S.prec = ''; S.err = {}; S.metier = ''; Object.assign(S.f, { jour: '', heure: '', enfants: '', adultes: '' }); majMetier(); syncJH(); render(); });
     } else if (v === 'notice') {
-      e.titre = 'Confidentialité'; e.intro = 'Kidstown utilise vos coordonnées pour répondre à votre demande et en assurer le suivi. Ne communiquez aucune information permettant d’identifier un enfant.';
-      e.avenir = 'Notice complète à fournir par Kidstown : responsable du traitement, durée de conservation, droits d’accès et de rectification, référence CNDP.';
+      e.titre = 'Confidentialité'; e.textes = textes(D.confidentialite);
+      if (!e.textes) e.intro = 'Kidstown utilise vos coordonnées pour répondre à votre demande et en assurer le suivi. Ne communiquez aucune information permettant d’identifier un enfant.';
+      if (!e.textes) e.avenir = 'Notice complète à fournir par Kidstown : responsable du traitement, durée de conservation, droits d’accès et de rectification, référence CNDP.';
       e.p = B(S.prec ? 'Revenir à ma demande' : 'Fermer', () => fermer()); e.fermable = false;
     } else if (v === 'mentions') {
-      e.titre = 'Mentions légales'; e.avenir = 'Texte à fournir par Kidstown : raison sociale, adresse du siège, contact, hébergeur.'; e.p = B('Fermer', () => fermer()); e.fermable = false;
+      e.titre = 'Mentions légales'; e.textes = textes(D.mentionsLegales); if (!e.textes) e.avenir = 'Texte à fournir par Kidstown : raison sociale, adresse du siège, contact, hébergeur.'; e.p = B('Fermer', () => fermer()); e.fermable = false;
     } else if (v === 'cookies') {
       e.titre = 'Cookies'; e.intro = 'Cette page n’utilise aucun cookie pour le moment.'; e.p = B('Fermer', () => fermer()); e.fermable = false;
     }
@@ -445,6 +460,7 @@
     if (e.alerte) h += '<p class="kt-alerte">' + esc(e.alerte) + '</p>';
     if (e.intro) h += '<p>' + esc(e.intro) + '</p>';
     if (e.boite) h += '<div class="kt-boite">' + e.boite.map((l) => '<div>' + esc(l) + '</div>').join('') + '</div>';
+    if (e.textes) h += e.textes.map((t) => '<p>' + esc(fr(t)) + '</p>').join('');
     if (e.avenir) h += '<p class="kt-avenir">' + esc(e.avenir) + '</p>';
     if (e.apres) h += '<p>' + esc(e.apres) + '</p>';
     if (e.champs && e.champs.length) h += '<div class="kt-champs">' + e.champs.map(champHtml).join('') + '</div>';
@@ -495,7 +511,6 @@
     const idx = !change && dlg.contains(document.activeElement) ? focusables().indexOf(document.activeElement) : -1;
     const e = ecran();
     dlg.innerHTML = contenu(e);
-    dlg.dataset.fermeDur = e.fermeDur ? '1' : '';
     majAvis();
     if (change) {
       lastKey = key; pasVu = pasVu === 'a' ? 'b' : 'a'; dlg.setAttribute('data-pas', pasVu);
@@ -522,14 +537,15 @@
   function fermer() {
     const s = S;
     if (s.vue === 'envoi') return false;
-    if (/^(quitter|changer)$/.test(s.vue) || (/^(notice|annuler)$/.test(s.vue) && s.prec) || (s.vue === 'contact' && s.prec && !s.fin)) { s.vue = s.prec; s.prec = ''; s.copie = ''; render(); return false; }
-    if (/^(etape1|etape2|relire)$/.test(s.vue) && brouillon()) { s.prec = s.vue; s.vue = 'quitter'; render(); return false; }
+    if (/^(quitter|changer)$/.test(s.vue) || (/^(notice|annuler)$/.test(s.vue) && s.prec) || (s.vue === 'contact' && s.prec && !s.fin)) { s.vue = s.prec; s.prec = s.garde; s.garde = ''; s.copie = ''; render(); return false; }
+    /* Le dernier écran (contact) garde aussi son « Retour » : « garde » le remet en place si la personne reste. */
+    if (/^(etape1|etape2|relire|contact)$/.test(s.vue) && s.flux && brouillon()) { s.garde = s.vue === 'contact' ? s.prec : ''; s.prec = s.vue; s.vue = 'quitter'; render(); return false; }
     clore(); return true;
   }
   function clore() {
     clearTimeout(minuteur); minuteur = 0;
     const jh = { jour: S.f.jour, heure: S.f.heure };
-    S.flux = ''; S.vue = ''; S.prec = ''; S.err = {}; S.copie = ''; S.fin = false; S.envoi = false; S.f = Object.assign({}, VIDE, jh);
+    S.flux = ''; S.vue = ''; S.prec = ''; S.garde = ''; S.err = {}; S.copie = ''; S.fin = false; S.envoi = false; S.f = Object.assign({}, VIDE, jh);
     render();
     if (pousse) { pousse = false; ignorePop = true; try { history.back(); } catch (x) { ignorePop = false; } }
   }
@@ -550,7 +566,7 @@
     if (ca) { copier(D.adresse, (ok) => { S.adresse = ok ? 'ok' : 'ko'; ca.textContent = ok ? 'Adresse copiée' : 'Copie bloquée, notez l’adresse'; dit(ok ? 'Adresse copiée.' : 'Copie bloquée, notez l’adresse.'); }); return; }
     if (!dlg || !dlg.contains(t)) return;
     const act = t.closest('[data-a]'); if (act) { const fn = acts[Number(act.dataset.a)]; if (fn) fn(); return; }
-    if (t.closest('[data-fermer]')) { if (dlg.dataset.fermeDur) { clore(); } else fermer(); return; }
+    if (t.closest('[data-fermer]')) { fermer(); return; }
     const al = t.closest('[data-aller]'); if (al) { const el = dlg.querySelector('#c-' + al.dataset.aller); if (el) el.focus(); return; }
     if (t.closest('[data-notice]')) { const d = S.vue; S.vue = 'notice'; S.prec = d; render(); return; }
     const n = t.closest('[data-nb]');
